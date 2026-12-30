@@ -125,15 +125,60 @@ container image from the repository directory:
 docker build -t cewe2pdf .
 ```
 
-Mount the workind directory containing your album into `/data` and pass the album file as
-an argument. The container runs `cewe2pdf.py` from `/app`, where it reads
-`cewe2pdf.ini`:
+The image runs cewe2pdf as an unprivileged user. Mount the folder containing
+your album at `/data` and pass the album file as an argument. For an `.mcf`
+file, that folder also holds the `<name>_mcf-Dateien` image folder. The
+container runs `cewe2pdf.py` from `/app`, where it reads the default
+`cewe2pdf.ini`; a `cewe2pdf.ini` beside your album is read as well.
 
 ```shell
-docker run --rm -v $(pwd):/data cewe2pdf /data/MyAlbum.mcf
+docker run --rm -v "$(pwd)":/data cewe2pdf /data/MyAlbum.mcf
 ```
 
-This will generate `MyAlbum.mcf.pdf` in your current working directory.
+This writes `MyAlbum.mcf.pdf` into the album folder. On Linux, add
+`--user "$(id -u):$(id -g)"` so the container can write there and the PDF is
+owned by you.
+
+cewe2pdf needs no network access and only has to write its output, so you can
+also run it locked down: no network, a read-only container filesystem, no
+extra privileges, and the album folder mounted read-only, with the PDF
+written to a separate `/out` folder:
+
+```shell
+mkdir -p pdf
+docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL \
+  --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  -v "$(pwd)":/data:ro -v "$(pwd)/pdf":/out \
+  cewe2pdf --outFile /out/MyAlbum.pdf /data/MyAlbum.mcf
+```
+
+On Windows (PowerShell, Docker Desktop), leave out `--user`, write `${PWD}`
+for `$(pwd)` and put the command on one line.
+
+#### CEWE resources in Docker
+
+The CEWE installation on your machine is not visible inside the container.
+To use its backgrounds, clipart, passepartouts and fonts (see step 4), mount
+two more folders read-only:
+
+| Mount at | Folder on your machine |
+|----------|------------------------|
+| `/cewe`  | The CEWE installation folder, the one containing `Resources` (Windows: under `C:\Program Files`) |
+| `/hps`   | CEWE's downloaded-content folder, containing a numbered key account folder (Windows: `%LOCALAPPDATA%\CEWE\hps`, older versions `%PROGRAMDATA%\hps`; Linux and macOS: `~/.mcf/hps`) |
+
+and set these in the `cewe2pdf.ini` beside your album:
+
+```ini
+[DEFAULT]
+cewe_folder = /cewe
+hpsFolder = /hps
+```
+
+For example, add `-v "/path/to/cewe":/cewe:ro -v ~/.mcf/hps:/hps:ro` to either
+command above. The log should then show `cewe_folder is /cewe` and
+`key account folder set to /hps/<number>`. Fonts installed only on your own
+machine are not visible inside the container either; mount any that the album
+needs and list them in `additional_fonts.txt` (see below).
 
 ## Configuration files
 
