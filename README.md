@@ -118,22 +118,79 @@ passepartout and leaves that decoration out of the PDF.
 
 ### 5. Run with Docker (optional)
 
-If you do not want to install Python and Cairo on your machine, build the
-container image from the repository directory:
+If you do not want to install Python and Cairo on your machine, you can run
+cewe2pdf in a container. Build the image once from the repository directory, and
+again after updating the code:
 
 ```shell
 docker build -t cewe2pdf .
 ```
 
-Mount the workind directory containing your album into `/data` and pass the album file as
-an argument. The container runs `cewe2pdf.py` from `/app`, where it reads
-`cewe2pdf.ini`:
+#### Convert an album with the scripts (macOS and Linux)
 
-```shell
-docker run --rm -v $(pwd):/data cewe2pdf /data/MyAlbum.mcf
+The CEWE installation on your machine is not visible inside the container, so the
+scripts mount it there. First, tell cewe2pdf where to find it by putting a
+`cewe2pdf.ini` beside your album containing:
+
+```ini
+[DEFAULT]
+cewe_folder = /cewe
+hpsFolder = /hps
 ```
 
-This will generate `MyAlbum.mcf.pdf` in your current working directory.
+Then convert the album with `scripts/cewe2pdf-single.sh` for single pages or
+`scripts/cewe2pdf-double.sh` for double pages (facing pages side by side). Give
+the album and the CEWE app, or on Linux the CEWE folder that contains `Resources`:
+
+```shell
+scripts/cewe2pdf-single.sh ~/Desktop/MyAlbum/MyAlbum.mcfx ~/Applications/CEWE.app
+scripts/cewe2pdf-double.sh ~/Desktop/MyAlbum/MyAlbum.mcfx ~/Applications/CEWE.app
+```
+
+The PDF is written to an `exported` folder next to the album, as
+`<album name>-single.pdf` or `<album name>-double.pdf`; running a script again
+replaces it. Further cewe2pdf options, such as `--pages 1-12`, can follow the
+other arguments. CEWE's downloaded-content folder defaults to `~/.mcf/hps`; if
+yours is elsewhere, give it as a third argument (the folder itself, not the
+numbered key account folder inside it). Run a script without arguments for help.
+
+The scripts run cewe2pdf locked down: without network access, as your own user,
+with a read-only container filesystem and no extra privileges, and with the album
+and CEWE folders mounted read-only. Unpacked photos and converted fonts are kept in
+a new private temporary folder for each run, which is removed when the run ends,
+so both scripts can run at the same time.
+
+Near the start of the output, check that cewe2pdf found the CEWE resources: it
+should show `cewe_folder is /cewe` and `key account folder set to /hps/<number>`.
+Fonts installed only on your own machine are not visible inside the container;
+mount any that the album needs and list them in `additional_fonts.txt` (see below).
+
+#### Without the scripts (Windows, or your own setup)
+
+The scripts run this command, shown here for single pages of `MyAlbum.mcfx` from
+the album's folder:
+
+```shell
+mkdir -p exported cewe2pdf-work
+docker run --rm --network none --read-only --tmpfs /tmp --cap-drop ALL \
+  --security-opt no-new-privileges --user "$(id -u):$(id -g)" \
+  -v "$(pwd)":/data:ro -v "$(pwd)/exported":/out -v "$(pwd)/cewe2pdf-work":/work \
+  -v "/path/to/CEWE.app/Contents":/cewe:ro -v ~/.mcf/hps:/hps:ro \
+  cewe2pdf --tmp-dir /work --appdata-dir /work/fonts \
+  --outFile /out/MyAlbum-single.pdf /data/MyAlbum.mcfx
+```
+
+| Mount at | Folder on your machine |
+|----------|------------------------|
+| `/data`  | The album's folder, which also holds an `.mcf` file's `<name>_mcf-Dateien` image folder and the `cewe2pdf.ini` above |
+| `/out`   | Where the PDF is written |
+| `/work`  | Unpacked photos and converted fonts; delete `cewe2pdf-work` afterwards |
+| `/cewe`  | The CEWE installation folder, the one containing `Resources` (Windows: under `C:\Program Files`) |
+| `/hps`   | CEWE's downloaded-content folder, containing a numbered key account folder (Windows: `%LOCALAPPDATA%\CEWE\hps`, older versions `%PROGRAMDATA%\hps`; Linux and macOS: `~/.mcf/hps`) |
+
+Add `--keepDoublePages` for double pages. On Windows (PowerShell, Docker
+Desktop), leave out `--user`, write `${PWD}` for `$(pwd)`, use Windows paths for
+the CEWE folders, and put the command on one line.
 
 ## Configuration files
 
